@@ -331,3 +331,41 @@ func TestDecodedDictionaryPreservesTimeZone(t *testing.T) {
 		})
 	}
 }
+
+func TestDecodedDictionaryPreservesDecimalWidth(t *testing.T) {
+	mem := memory.NewCheckedAllocator(memory.DefaultAllocator)
+	defer mem.AssertSize(t, 0)
+
+	for _, tc := range []struct {
+		name      string
+		valueType arrow.DataType
+		asInt     bool
+	}{
+		{"decimal32_flba", &arrow.Decimal32Type{Precision: 8, Scale: 2}, false},
+		{"decimal32_int32", &arrow.Decimal32Type{Precision: 8, Scale: 2}, true},
+		{"decimal64_flba", &arrow.Decimal64Type{Precision: 15, Scale: 2}, false},
+		{"decimal64_int64", &arrow.Decimal64Type{Precision: 15, Scale: 2}, true},
+		{"decimal256_flba", &arrow.Decimal256Type{Precision: 20, Scale: 2}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			values := []string{`["101.25",null,"-0.70","101.25"]`}
+			dt := &arrow.DictionaryType{IndexType: arrow.PrimitiveTypes.Int8, ValueType: tc.valueType}
+			chunks, err := array.ChunkedFromJSON(mem, dt, values)
+			require.NoError(t, err)
+			defer chunks.Release()
+			table := makeSimpleTable(chunks, true)
+			defer table.Release()
+
+			props := pqarrow.NewArrowWriterProperties(pqarrow.WithAllocator(mem), pqarrow.WithStoreSchema())
+			writer := parquet.NewWriterProperties(parquet.WithAllocator(mem), parquet.WithStoreDecimalAsInteger(tc.asInt))
+			got := doRoundTrip(t, table, table.NumRows(), writer, &props, pqarrow.ArrowReadProperties{})
+			defer got.Release()
+
+			want, err := array.ChunkedFromJSON(mem, tc.valueType, values)
+			require.NoError(t, err)
+			defer want.Release()
+			require.Equal(t, tc.valueType, got.Column(0).DataType())
+			require.True(t, array.ChunkedEqual(want, got.Column(0).Data()))
+		})
+	}
+}
