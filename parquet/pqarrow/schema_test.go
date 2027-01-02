@@ -252,9 +252,9 @@ func TestRestoreTimestampTimeZoneWithCoercedUnit(t *testing.T) {
 // which the reader uses to restore it. Build a file with that layout and read it back.
 func TestReadDurationFromStoredSchema(t *testing.T) {
 	for _, unit := range []arrow.TimeUnit{arrow.Second, arrow.Millisecond, arrow.Microsecond, arrow.Nanosecond} {
-		t.Run(unit.String(), func(t *testing.T) {
-			dtype := &arrow.DurationType{Unit: unit}
-			stored := arrow.NewSchema([]arrow.Field{{Name: "d", Type: dtype, Nullable: true}}, nil)
+		dtype := &arrow.DurationType{Unit: unit}
+		check := func(t *testing.T, storedType arrow.DataType) {
+			stored := arrow.NewSchema([]arrow.Field{{Name: "d", Type: storedType, Nullable: true}}, nil)
 			kv := metadata.NewKeyValueMetadata()
 			kv.Append("ARROW:schema", base64.StdEncoding.EncodeToString(flight.SerializeSchema(stored, memory.DefaultAllocator)))
 
@@ -288,6 +288,10 @@ func TestReadDurationFromStoredSchema(t *testing.T) {
 			assert.Equal(t, arrow.Duration(1), col.Value(0))
 			assert.True(t, col.IsNull(1))
 			assert.Equal(t, arrow.Duration(3), col.Value(2))
+		}
+		t.Run(unit.String(), func(t *testing.T) { check(t, dtype) })
+		t.Run("dictionary/"+unit.String(), func(t *testing.T) {
+			check(t, &arrow.DictionaryType{IndexType: arrow.PrimitiveTypes.Int32, ValueType: dtype})
 		})
 	}
 }

@@ -1306,9 +1306,10 @@ func applyOriginalStorageMetadata(origin arrow.Field, inferred *SchemaField, inE
 			if inExtension {
 				return
 			}
-			// Restore the time zone or decimal width just as for a plain column.
+			// Restore the time zone, duration unit or decimal width as for a plain column.
 			valueType := origin.Type.(*arrow.DictionaryType).ValueType
-			restore := valueType.ID() == arrow.TIMESTAMP && inferred.Field.Type.ID() == arrow.TIMESTAMP
+			restore := (valueType.ID() == arrow.TIMESTAMP && inferred.Field.Type.ID() == arrow.TIMESTAMP) ||
+				(valueType.ID() == arrow.DURATION && inferred.Field.Type.ID() == arrow.INT64)
 			if stored, ok := valueType.(arrow.DecimalType); ok {
 				// Restoring the width must not change the scale or precision.
 				dec, ok := inferred.Field.Type.(arrow.DecimalType)
